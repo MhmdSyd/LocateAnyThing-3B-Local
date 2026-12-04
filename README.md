@@ -2,6 +2,12 @@
 
 Locate objects in images and PDFs (page by page), with saved run history.
 
+## Sources
+- Online demo: https://huggingface.co/spaces/nvidia/LocateAnything
+- Model used (nvidia/LocateAnything-3B): https://huggingface.co/nvidia/LocateAnything-3B
+- Model source code (GitHub): https://github.com/NVlabs/Eagle/tree/main/Embodied
+- Paper: https://arxiv.org/abs/2605.27365
+
 ## Requirements
 - NVIDIA GPU (Ampere or newer, e.g. RTX 30/40 series) with a current driver
 - Linux is the officially supported OS; on Windows use WSL2 (Ubuntu)
