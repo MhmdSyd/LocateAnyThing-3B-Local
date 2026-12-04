@@ -1,0 +1,9 @@
+# Install torch and torchvision FIRST, matching your CUDA version (see README)
+transformers==4.57.1
+numpy==1.25.0
+Pillow==11.1.0
+opencv-python-headless==4.11.0.86
+peft
+decord==0.6.0
+lmdb==1.7.5
+pypdfium2

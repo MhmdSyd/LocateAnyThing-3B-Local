@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>LocateAnything Local</title>
+<style>
+*{box-sizing:border-box} body{margin:0;font:14px system-ui,sans-serif;background:#111418;color:#e5e7eb;display:flex;min-height:100vh}
+aside{width:290px;flex:none;border-right:1px solid #2a3038;padding:14px;overflow:auto;height:100vh;position:sticky;top:0}
+main{flex:1;padding:20px;min-width:0} h1{font-size:18px;margin:0 0 14px;color:#9bd629} h2{font-size:15px}
+input,select,button{font:inherit;color:inherit;background:#1b2027;border:1px solid #353d47;border-radius:6px;padding:7px 10px}
+button{cursor:pointer} button.go{background:#76b900;color:#101400;border:0;font-weight:700}
+.drop{display:block;border:2px dashed #3d4651;border-radius:10px;padding:22px;text-align:center;cursor:pointer}
+.drop.over{border-color:#76b900}
+.row{display:flex;flex-wrap:wrap;gap:10px;margin-top:10px;align-items:end} label.f{display:flex;flex-direction:column;gap:3px;color:#9ca3af;font-size:12px}
+.item{padding:9px;border:1px solid #2a3038;border-radius:8px;margin-top:8px;cursor:pointer;overflow-wrap:anywhere}
+.item.on{border-color:#76b900} small{color:#9ca3af}
+.card{border:1px solid #2a3038;border-radius:10px;padding:12px;margin-top:14px}
+.card img{max-width:100%;display:block;margin:8px 0;background:#fff}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;color:#9ca3af} .err{color:#fca5a5;white-space:pre-wrap}
+a{color:#9bd629}
+@media(max-width:700px){body{flex-direction:column}aside{width:auto;height:auto;max-height:260px;position:static}}
+</style></head><body>
+<aside><h1>History</h1><input id="search" placeholder="Search query or file" style="width:100%"><div id="list"></div></aside>
+<main>
+<h1>LocateAnything Local</h1>
+<label class="drop" id="drop"><input type="file" id="files" multiple hidden accept=".pdf,.png,.jpg,.jpeg,.webp,.bmp,.tif,.tiff">
+<span id="chosen">Click or drop images and PDF files here</span></label>
+<div class="row">
+ <label class="f" style="flex:1;min-width:220px">What to locate (separate with commas)<input id="query" placeholder="signature, stamp, table"></label>
+ <label class="f">Task<select id="task"><option>Detection</option><option>Grounding</option><option>OCR</option><option>GUI</option><option>Pointing</option></select></label>
+ <label class="f">Mode<select id="mode"><option>hybrid</option><option>fast</option><option>slow</option></select></label>
+</div>
+<div class="row">
+ <label class="f">PDF pages (blank = all)<input id="pages" placeholder="1-3,7"></label>
+ <label class="f">PDF render DPI<input id="dpi" type="number" value="150" min="72" max="300"></label>
+ <label class="f">Model input detail<select id="short"><option value="1024">1024 (default)</option><option value="1536">1536 (more VRAM)</option><option value="2048">2048 (most VRAM)</option></select></label>
+ <button class="go" id="run">Run</button>
+</div>
+<div class="err" id="msg"></div>
+<div id="view"></div>
+</main>
+<script>
+const $=id=>document.getElementById(id), H={'X-Local-App':'1'};
+let picked=[], current=null, runs=[], shown='';
+const el=(tag,text,cls)=>{const e=document.createElement(tag); if(text!=null)e.textContent=text; if(cls)e.className=cls; return e};
+async function api(url,opt){const r=await fetch(url,opt), j=await r.json(); if(!r.ok)throw new Error(j.error); return j}
+function pick(list){picked=[...list]; $('chosen').textContent=picked.map(f=>f.name).join(', ')||'Click or drop images and PDF files here'}
+$('files').onchange=e=>pick(e.target.files);
+for(const ev of ['dragover','dragleave','drop']) $('drop').addEventListener(ev,e=>{e.preventDefault(); $('drop').classList.toggle('over',ev==='dragover'); if(ev==='drop')pick(e.dataTransfer.files)});
+const b64=f=>new Promise((ok,no)=>{const r=new FileReader(); r.onload=()=>ok(r.result.split(',')[1]); r.onerror=no; r.readAsDataURL(f)});
+$('run').onclick=async()=>{
+ $('msg').textContent=''; $('run').disabled=true;
+ try{
+  const files=await Promise.all(picked.map(async f=>({name:f.name,data:await b64(f)})));
+  const r=await api('/api/runs',{method:'POST',headers:H,body:JSON.stringify({files,query:$('query').value,task:$('task').value,mode:$('mode').value,pages:$('pages').value,dpi:+$('dpi').value||150,short_side:+$('short').value})});
+  current=r.id; await refresh();
+ }catch(e){$('msg').textContent=e.message}
+ $('run').disabled=false;
+};
+function drawList(){
+ const q=$('search').value.toLowerCase(); $('list').replaceChildren();
+ for(const r of runs){
+  if(!(r.query+' '+r.files.join(' ')+' '+r.task).toLowerCase().includes(q))continue;
+  const d=el('div',null,'item'+(r.id===current?' on':''));
+  d.append(el('div',r.query||r.task), el('small',r.files.join(', ')), el('br'), el('small',`${r.created} · ${r.status} ${r.done}/${r.total} · ${r.objects} found`));
+  d.onclick=()=>{current=r.id; drawList(); show()};
+  $('list').append(d);
+ }
+}
+async function show(){
+ if(!current){$('view').replaceChildren(); shown=''; return}
+ const id=current, r=await api('/api/runs/'+id); if(id!==current)return;
+ const key=[id,r.status,r.results.length].join(); if(key===shown)return; shown=key;
+ const v=$('view'); v.replaceChildren(el('h2',`${r.query||r.task} — ${r.status} (${r.done}/${r.total} pages, ${r.objects} found)`));
+ v.append(el('small',`${r.created} · ${r.task} · ${r.settings.mode} · ${r.settings.dpi} DPI · input ${r.settings.short_side} · pages ${r.settings.pages||'all'}`));
+ const bar=el('div',null,'row'), a=el('a','Download results (ZIP)'); a.href=`/api/runs/${id}/export`; bar.append(a);
+ const active=r.status==='queued'||r.status==='running';
+ const b=el('button',active?'Cancel':'Delete run');
+ b.onclick=async()=>{
+  if(active) await api(`/api/runs/${id}/cancel`,{method:'POST',headers:H});
+  else { if(!confirm('Delete this run and its files?'))return; await api('/api/runs/'+id,{method:'DELETE',headers:H}); current=null }
+  shown=''; await refresh();
+ };
+ bar.append(b); v.append(bar);
+ if(r.error)v.append(el('div',r.error,'err'));
+ for(const p of r.results){
+  const c=el('div',null,'card');
+  c.append(el('b',p.source+(p.page?` — page ${p.page}`:'')), el('div',`${p.detections.length} found · ${p.seconds}s`));
+  if(p.error)c.append(el('div',p.error,'err'));
+  else{const i=el('img'); i.loading='lazy'; i.src=`/image/${id}/${p.num}_output.png`; c.append(i)}
+  const det=el('details'); det.append(el('summary','Coordinates and raw output'), el('pre',p.detections.map(d=>`${d.label}: [${d.coords.join(', ')}]`).join('\n')+'\n\n'+p.raw)); c.append(det);
+  v.append(c);
+ }
+}
+async function refresh(){runs=await api('/api/runs'); drawList(); await show()}
+$('search').oninput=drawList;
+(async function loop(){try{await refresh()}catch(e){$('msg').textContent='Cannot reach the app: '+e.message} setTimeout(loop,1500)})();
+</script></body></html>
